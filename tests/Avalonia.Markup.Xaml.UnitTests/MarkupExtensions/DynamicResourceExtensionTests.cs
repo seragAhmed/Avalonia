@@ -4,7 +4,9 @@ using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Markup.Data;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.UnitTests;
@@ -961,6 +963,36 @@ namespace Avalonia.Markup.Xaml.UnitTests.MarkupExtensions
             window.Resources.Clear();
         }
 
+        [Fact]
+        public void DynamicResources_With_The_Same_Shared_Host_Subscribe_To_It_Once()
+        {
+            var host = new CountingResourceHost { Resources = { ["color"] = Colors.Red } };
+            var brushes = Enumerable.Range(0, 100).Select(_ => new SolidColorBrush()).ToArray();
+
+            var expressions = brushes
+                .Select(brush => brush.GetValueStore().AddBinding(
+                    SolidColorBrush.ColorProperty,
+                    new DynamicResourceExpression("color", host, null, BindingPriority.LocalValue)))
+                .ToArray();
+
+            Assert.All(brushes, brush => Assert.Equal(Colors.Red, brush.Color));
+            Assert.Equal(1, host.ResourcesChangedSubscriberCount);
+            Assert.Equal(1, host.ActualThemeVariantChangedSubscriberCount);
+
+            host.Resources["color"] = Colors.Blue;
+            host.NotifyHostedResourcesChanged(ResourcesChangedEventArgs.Create());
+
+            Assert.All(brushes, brush => Assert.Equal(Colors.Blue, brush.Color));
+
+            foreach (var expression in expressions)
+                expression.Dispose();
+
+            host.Resources["color"] = Colors.Green;
+            host.NotifyHostedResourcesChanged(ResourcesChangedEventArgs.Create());
+
+            Assert.All(brushes, brush => Assert.NotEqual(Colors.Green, brush.Color));
+        }
+
         private IDisposable StyledWindow()
         {
             var services = TestServices.StyledWindow.With(
@@ -1001,5 +1033,35 @@ namespace Avalonia.Markup.Xaml.UnitTests.MarkupExtensions
             value = key;
             return true;
         }
+    }
+
+    public class CountingResourceHost : IThemeVariantHost
+    {
+        private EventHandler<ResourcesChangedEventArgs>? _resourcesChanged;
+        private EventHandler? _actualThemeVariantChanged;
+
+        public Dictionary<object, object?> Resources { get; } = new();
+        public int ResourcesChangedSubscriberCount => _resourcesChanged?.GetInvocationList().Length ?? 0;
+        public int ActualThemeVariantChangedSubscriberCount =>
+            _actualThemeVariantChanged?.GetInvocationList().Length ?? 0;
+        public ThemeVariant ActualThemeVariant => ThemeVariant.Light;
+        public bool HasResources => Resources.Count > 0;
+
+        public event EventHandler<ResourcesChangedEventArgs>? ResourcesChanged
+        {
+            add => _resourcesChanged += value;
+            remove => _resourcesChanged -= value;
+        }
+
+        public event EventHandler? ActualThemeVariantChanged
+        {
+            add => _actualThemeVariantChanged += value;
+            remove => _actualThemeVariantChanged -= value;
+        }
+
+        public void NotifyHostedResourcesChanged(ResourcesChangedEventArgs e) => _resourcesChanged?.Invoke(this, e);
+
+        public bool TryGetResource(object key, ThemeVariant? theme, out object? value)
+            => Resources.TryGetValue(key, out value);
     }
 }
