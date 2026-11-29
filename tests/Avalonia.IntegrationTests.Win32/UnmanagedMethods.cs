@@ -26,6 +26,14 @@ internal static partial class UnmanagedMethods
 
     public const int SM_CMONITORS = 80;
 
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    public const uint SWP_NOMOVE = 0x0002;
+    public const uint SWP_NOZORDER = 0x0004;
+    public const uint SWP_NOACTIVATE = 0x0010;
+
     [LibraryImport("user32.dll")]
     public static partial void keybd_event(byte bVk, byte bScan, uint dwFlags, nuint dwExtraInfo);
 
