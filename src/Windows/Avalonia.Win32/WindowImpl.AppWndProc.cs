@@ -83,42 +83,9 @@ namespace Avalonia.Win32
                             ref var rect = ref paramsObj.rgrc[0];
 
                             var style = (WindowStyles)GetWindowLong(_hwnd, (int)WindowLongParam.GWL_STYLE);
-                            var adjuster = CreateWindowRectAdjuster();
-                            var borderThickness = new RECT();
-
-                            // We told Windows we have a caption, but since we're actually extending into it, it should not be taken into account.
-                            if (style.HasAllFlags(WindowStyles.WS_CAPTION))
-                            {
-                                if (placement.ShowCmd == ShowWindowCommand.ShowMaximized)
-                                {
-                                    adjuster.Adjust(ref borderThickness, style & ~WindowStyles.WS_CAPTION | WindowStyles.WS_BORDER | WindowStyles.WS_THICKFRAME, 0);
-                                }
-                                else
-                                {
-                                    // There's no extra border on top with WS_CAPTION: it's part of the caption.
-                                    adjuster.Adjust(ref borderThickness, style, 0);
-                                    borderThickness.top = 0;
-                                }
-                            }
-                            else if (style.HasAllFlags(WindowStyles.WS_BORDER))
-                            {
-                                if (placement.ShowCmd == ShowWindowCommand.ShowMaximized)
-                                {
-                                    adjuster.Adjust(ref borderThickness, style, 0);
-                                }
-                                else
-                                {
-                                    adjuster.Adjust(ref borderThickness, style, 0);
-
-                                    var thinBorderThickness = new RECT();
-                                    adjuster.Adjust(ref thinBorderThickness, style & ~WindowStyles.WS_THICKFRAME, 0);
-                                    borderThickness.top = thinBorderThickness.top;
-                                }
-                            }
-                            else
-                            {
-                                adjuster.Adjust(ref borderThickness, style, 0);
-                            }
+                            var borderThickness = GetExtendedFrameThickness(
+                                style,
+                                placement.ShowCmd == ShowWindowCommand.ShowMaximized);
 
                             rect.left -= borderThickness.left;
                             rect.top -= borderThickness.top;
@@ -825,28 +792,37 @@ namespace Avalonia.Win32
                             mmi.ptMaxSize.Y = maximizedRect.Height;
                         }
 
+                        // The limits apply to the window, so add the frame that WM_NCCALCSIZE puts around the client area.
+                        var frame = new RECT();
+                        if (_windowProperties.Decorations != WindowDecorations.None)
+                        {
+                            if (_isClientAreaExtended)
+                                frame = GetExtendedFrameThickness(style, false);
+                            else
+                                CreateWindowRectAdjuster().Adjust(ref frame, style, GetExtendedStyle());
+                        }
+
+                        var frameWidth = frame.right - frame.left;
+                        var frameHeight = frame.bottom - frame.top;
+
                         if (_minSize.Width > 0)
                         {
-                            mmi.ptMinTrackSize.X =
-                                (int)((_minSize.Width * RenderScaling) + BorderThickness.Left + BorderThickness.Right);
+                            mmi.ptMinTrackSize.X = (int)(_minSize.Width * RenderScaling) + frameWidth;
                         }
 
                         if (_minSize.Height > 0)
                         {
-                            mmi.ptMinTrackSize.Y =
-                                (int)((_minSize.Height * RenderScaling) + BorderThickness.Top + BorderThickness.Bottom);
+                            mmi.ptMinTrackSize.Y = (int)(_minSize.Height * RenderScaling) + frameHeight;
                         }
 
                         if (!double.IsInfinity(_maxSize.Width) && _maxSize.Width > 0)
                         {
-                            mmi.ptMaxTrackSize.X =
-                                (int)((_maxSize.Width * RenderScaling) + BorderThickness.Left + BorderThickness.Right);
+                            mmi.ptMaxTrackSize.X = (int)(_maxSize.Width * RenderScaling) + frameWidth;
                         }
 
                         if (!double.IsInfinity(_maxSize.Height) && _maxSize.Height > 0)
                         {
-                            mmi.ptMaxTrackSize.Y =
-                                (int)((_maxSize.Height * RenderScaling) + BorderThickness.Top + BorderThickness.Bottom);
+                            mmi.ptMaxTrackSize.Y = (int)(_maxSize.Height * RenderScaling) + frameHeight;
                         }
 
                         Marshal.StructureToPtr(mmi, lParam, true);
@@ -1047,6 +1023,51 @@ namespace Avalonia.Win32
             return DefWindowProc(hWnd, msg, wParam, lParam);
         }
 
+
+        /// <summary>
+        /// Gets the frame around the client area when the client area is extended, as computed by WM_NCCALCSIZE.
+        /// </summary>
+        private RECT GetExtendedFrameThickness(WindowStyles style, bool isMaximized)
+        {
+            var adjuster = CreateWindowRectAdjuster();
+            var borderThickness = new RECT();
+
+            // We told Windows we have a caption, but since we're actually extending into it, it should not be taken into account.
+            if (style.HasAllFlags(WindowStyles.WS_CAPTION))
+            {
+                if (isMaximized)
+                {
+                    adjuster.Adjust(ref borderThickness, style & ~WindowStyles.WS_CAPTION | WindowStyles.WS_BORDER | WindowStyles.WS_THICKFRAME, 0);
+                }
+                else
+                {
+                    // There's no extra border on top with WS_CAPTION: it's part of the caption.
+                    adjuster.Adjust(ref borderThickness, style, 0);
+                    borderThickness.top = 0;
+                }
+            }
+            else if (style.HasAllFlags(WindowStyles.WS_BORDER))
+            {
+                if (isMaximized)
+                {
+                    adjuster.Adjust(ref borderThickness, style, 0);
+                }
+                else
+                {
+                    adjuster.Adjust(ref borderThickness, style, 0);
+
+                    var thinBorderThickness = new RECT();
+                    adjuster.Adjust(ref thinBorderThickness, style & ~WindowStyles.WS_THICKFRAME, 0);
+                    borderThickness.top = thinBorderThickness.top;
+                }
+            }
+            else
+            {
+                adjuster.Adjust(ref borderThickness, style, 0);
+            }
+
+            return borderThickness;
+        }
 
         /// <summary>
         /// Gets the expected maximized rect for a window without a caption.
