@@ -1,5 +1,8 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
+using System.Runtime.CompilerServices;
 using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Data.Core;
@@ -12,6 +15,9 @@ namespace Avalonia.Markup.Xaml.MarkupExtensions
 {
     internal class DynamicResourceExpression : UntypedBindingExpressionBase
     {
+        private static readonly ConditionalWeakTable<IResourceHost, SharedHostSubscription> s_sharedHosts = new();
+        private static readonly ConditionalWeakTable<IResourceProvider, SharedProviderSubscription> s_sharedProviders = new();
+
         private readonly object _resourceKey;
         private readonly object? _anchor;
         private IResourceHost? _host;
@@ -19,6 +25,9 @@ namespace Avalonia.Markup.Xaml.MarkupExtensions
         private bool _overrideThemeVariant;
         private bool _targetTypeIsBrush;
         private ThemeVariant? _themeVariant;
+        private bool _isSharedHost;
+        private LinkedListNode<DynamicResourceExpression>? _sharedHostNode;
+        private LinkedListNode<DynamicResourceExpression>? _sharedProviderNode;
 
         public DynamicResourceExpression(
             object resourceKey,
@@ -59,7 +68,10 @@ namespace Avalonia.Markup.Xaml.MarkupExtensions
 
             // Hook up events.
             if (_provider is not null)
-                _provider.OwnerChanged += OnResourceProviderOwnerChanged;
+                _sharedProviderNode = s_sharedProviders.GetValue(_provider, p => new(p)).AddLast(this);
+
+            // A host other than the target (such as the application) can be used by many expressions.
+            _isSharedHost = !TryGetTarget(out var target) || !ReferenceEquals(target, _host);
             Subscribe(_host);
 
             // And publish the initial value.
@@ -69,8 +81,12 @@ namespace Avalonia.Markup.Xaml.MarkupExtensions
 
         protected override void StopCore()
         {
-            if (_provider is not null)
-                _provider.OwnerChanged -= OnResourceProviderOwnerChanged;
+            if (_sharedProviderNode is not null)
+            {
+                _sharedProviderNode.List!.Remove(_sharedProviderNode);
+                _sharedProviderNode = null;
+            }
+
             Unsubscribe(_host);
             _host = null;
             _provider = null;
@@ -134,24 +150,74 @@ namespace Avalonia.Markup.Xaml.MarkupExtensions
         {
             if (host is not null)
             {
-                host.ResourcesChanged += ResourcesChanged;
+                if (_isSharedHost)
+                    _sharedHostNode = s_sharedHosts.GetValue(host, h => new(h)).AddLast(this);
+                else
+                    host.ResourcesChanged += ResourcesChanged;
 
                 if (!_overrideThemeVariant && _host is IThemeVariantHost themeVariantHost)
                 {
                     _themeVariant = themeVariantHost.ActualThemeVariant;
-                    themeVariantHost.ActualThemeVariantChanged += ActualThemeVariantChanged;
+
+                    if (!_isSharedHost)
+                        themeVariantHost.ActualThemeVariantChanged += ActualThemeVariantChanged;
                 }
             }
         }
 
         private void Unsubscribe(IResourceHost? host)
         {
-            if (host is not null)
+            if (_sharedHostNode is not null)
+            {
+                _sharedHostNode.List!.Remove(_sharedHostNode);
+                _sharedHostNode = null;
+            }
+            else if (host is not null)
             {
                 host.ResourcesChanged -= ResourcesChanged;
 
                 if (!_overrideThemeVariant && _host is IThemeVariantHost themeVariantHost)
                     themeVariantHost.ActualThemeVariantChanged -= ActualThemeVariantChanged;
+            }
+        }
+
+        // Expressions using a shared host or provider subscribe through a single handler, because removing
+        // one of thousands of handlers from a multicast delegate is O(n) (#23004).
+        private sealed class SharedHostSubscription : LinkedList<DynamicResourceExpression>
+        {
+            public SharedHostSubscription(IResourceHost host)
+            {
+                host.ResourcesChanged += OnResourcesChanged;
+
+                if (host is IThemeVariantHost themeVariantHost)
+                    themeVariantHost.ActualThemeVariantChanged += OnActualThemeVariantChanged;
+            }
+
+            private void OnResourcesChanged(object? sender, ResourcesChangedEventArgs e)
+            {
+                foreach (var expression in this.ToArray())
+                    expression.ResourcesChanged(sender, e);
+            }
+
+            private void OnActualThemeVariantChanged(object? sender, EventArgs e)
+            {
+                foreach (var expression in this.ToArray())
+                {
+                    if (!expression._overrideThemeVariant)
+                        expression.ActualThemeVariantChanged(sender, e);
+                }
+            }
+        }
+
+        private sealed class SharedProviderSubscription : LinkedList<DynamicResourceExpression>
+        {
+            public SharedProviderSubscription(IResourceProvider provider)
+                => provider.OwnerChanged += OnOwnerChanged;
+
+            private void OnOwnerChanged(object? sender, EventArgs e)
+            {
+                foreach (var expression in this.ToArray())
+                    expression.OnResourceProviderOwnerChanged(sender, e);
             }
         }
     }
