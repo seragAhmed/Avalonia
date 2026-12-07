@@ -211,14 +211,14 @@ namespace Avalonia.Controls
 
             if (IsDefault)
             {
-                if (e.RootVisual is IInputElement inputElement)
+                if (GetKeyRoot(e.RootVisual) is { } inputElement)
                 {
                     ListenForDefault(inputElement);
                 }
             }
             if (IsCancel)
             {
-                if (e.RootVisual is IInputElement inputElement)
+                if (GetKeyRoot(e.RootVisual) is { } inputElement)
                 {
                     ListenForCancel(inputElement);
                 }
@@ -232,14 +232,14 @@ namespace Avalonia.Controls
 
             if (IsDefault)
             {
-                if (e.RootVisual is IInputElement inputElement)
+                if (GetKeyRoot(e.RootVisual) is { } inputElement)
                 {
                     StopListeningForDefault(inputElement);
                 }
             }
             if (IsCancel)
             {
-                if (e.RootVisual is IInputElement inputElement)
+                if (GetKeyRoot(e.RootVisual) is { } inputElement)
                 {
                     StopListeningForCancel(inputElement);
                 }
@@ -509,7 +509,7 @@ namespace Avalonia.Controls
             {
                 var isCancel = change.GetNewValue<bool>();
 
-                if (VisualRoot is IInputElement inputRoot)
+                if (GetKeyRoot(VisualRoot) is { } inputRoot)
                 {
                     if (isCancel)
                     {
@@ -525,7 +525,7 @@ namespace Avalonia.Controls
             {
                 var isDefault = change.GetNewValue<bool>();
 
-                if (VisualRoot is IInputElement inputRoot)
+                if (GetKeyRoot(VisualRoot) is { } inputRoot)
                 {
                     if (isDefault)
                     {
@@ -653,6 +653,17 @@ namespace Avalonia.Controls
                 flyout.Opened -= Flyout_Opened;
                 flyout.Closed -= Flyout_Closed;
             }
+        }
+
+        /// <summary>
+        /// Gets the element on which to listen for the Enter and Escape keys: the <see cref="TopLevel"/>
+        /// rather than its <see cref="TopLevelHost"/>, as a <see cref="PopupRoot"/> routes key events to
+        /// its logical parent and never reaches its host.
+        /// </summary>
+        /// <param name="rootVisual">The visual root.</param>
+        private static IInputElement? GetKeyRoot(Visual? rootVisual)
+        {
+            return rootVisual is TopLevelHost host ? host.TopLevel : rootVisual as IInputElement;
         }
 
         /// <summary>

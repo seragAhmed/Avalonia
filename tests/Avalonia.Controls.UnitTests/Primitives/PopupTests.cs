@@ -1580,6 +1580,42 @@ namespace Avalonia.Controls.UnitTests.Primitives
         }
 
         [Fact]
+        public void Default_And_Cancel_Buttons_In_Popup_Should_Handle_Enter_And_Escape()
+        {
+            using (CreateServices())
+            {
+                var source = new Border();
+                var ok = new Button { IsDefault = true };
+                var cancel = new Button { IsCancel = true };
+                var target = new Popup
+                {
+                    Child = new StackPanel { Children = { source, ok, cancel } }
+                };
+                var window = PreparedWindow(target);
+                var okClicks = 0;
+                var cancelClicks = 0;
+
+                ok.Click += (_, _) => ++okClicks;
+                cancel.Click += (_, _) => ++cancelClicks;
+
+                target.Open();
+
+                source.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                Assert.Equal(1, okClicks);
+
+                source.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                Assert.Equal(1, cancelClicks);
+
+                target.Close();
+
+                window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = ok });
+                window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = cancel });
+                Assert.Equal(1, okClicks);
+                Assert.Equal(1, cancelClicks);
+            }
+        }
+
+        [Fact]
         public void Opened_Popup_Should_Be_In_OpenedPopups()
         {
             using (CreateServices())
