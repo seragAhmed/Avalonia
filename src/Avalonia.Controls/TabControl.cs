@@ -30,6 +30,7 @@ namespace Avalonia.Controls
         private object? _selectedContent;
         private IDataTemplate? _selectedContentTemplate;
         private CompositeDisposable? _selectedItemSubscriptions;
+        private Control? _selectedContainer;
         private ContentPresenter? _contentPart;
         private ContentPresenter? _contentPresenter2;
         private int _previousSelectedIndex = -1;
@@ -230,7 +231,11 @@ namespace Avalonia.Controls
         protected internal override void ClearContainerForItemOverride(Control element)
         {
             base.ClearContainerForItemOverride(element);
-            UpdateSelectedContent();
+
+            // Containers are cleared before they are removed from the panel, so SelectedIndex may not
+            // match the panel yet: only update when the container of the selected content is cleared.
+            if (element == _selectedContainer)
+                UpdateSelectedContent();
         }
 
         protected override bool ShouldTriggerSelection(Visual selectable, PointerEventArgs eventArgs) =>
@@ -250,6 +255,7 @@ namespace Avalonia.Controls
         {
             _selectedItemSubscriptions?.Dispose();
             _selectedItemSubscriptions = null;
+            _selectedContainer = null;
 
             _currentTransition?.Cancel();
             _currentTransition = null;
@@ -274,6 +280,8 @@ namespace Avalonia.Controls
             }
 
             container ??= ContainerFromIndex(SelectedIndex);
+            _selectedContainer = container;
+
             if (container != null)
             {
                 if (SelectedContentTemplate != SelectContentTemplate(container.GetValue(ContentControl.ContentTemplateProperty)))
