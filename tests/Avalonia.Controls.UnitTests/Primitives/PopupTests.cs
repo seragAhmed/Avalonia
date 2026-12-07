@@ -1580,6 +1580,65 @@ namespace Avalonia.Controls.UnitTests.Primitives
         }
 
         [Fact]
+        public void Disabling_Light_Dismiss_On_Open_Popup_Should_Hide_Overlay()
+        {
+            using (CreateServices())
+            {
+                var placementTarget = new Border();
+                var window = PreparedWindow(placementTarget);
+                var target = new Popup
+                {
+                    PlacementTarget = placementTarget,
+                    IsLightDismissEnabled = true,
+                };
+
+                target.Open();
+
+                var overlay = LightDismissOverlayLayer.GetLightDismissOverlayLayer(window);
+                Assert.NotNull(overlay);
+                Assert.True(overlay.IsVisible);
+
+                target.IsLightDismissEnabled = false;
+
+                Assert.True(target.IsOpen);
+                Assert.False(overlay.IsVisible);
+
+                target.Close();
+
+                Assert.False(overlay.IsVisible);
+            }
+        }
+
+        [Fact]
+        public void Enabling_Light_Dismiss_On_Open_Popup_Should_Show_Overlay()
+        {
+            using (CreateServices())
+            {
+                var placementTarget = new Border();
+                var window = PreparedWindow(placementTarget);
+                var target = new Popup
+                {
+                    PlacementTarget = placementTarget,
+                };
+
+                target.Open();
+
+                var overlay = LightDismissOverlayLayer.GetLightDismissOverlayLayer(window);
+                Assert.NotNull(overlay);
+                Assert.False(overlay.IsVisible);
+
+                target.IsLightDismissEnabled = true;
+
+                Assert.True(overlay.IsVisible);
+
+                overlay.RaiseEvent(CreatePointerPressedEventArgs(window, new Point(10, 15)));
+
+                Assert.False(target.IsOpen);
+                Assert.False(overlay.IsVisible);
+            }
+        }
+
+        [Fact]
         public void Opened_Popup_Should_Be_In_OpenedPopups()
         {
             using (CreateServices())
